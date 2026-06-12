@@ -1,0 +1,256 @@
+// Prisma schema for AI Learning Assistant Platform
+// Uses Supabase PostgreSQL with pgvector extension
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ============================================
+// Task 1: User Authentication & Role Management
+// ============================================
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(STUDENT)
+  plan         Plan     @default(FREE)
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  conversations   Conversation[]
+  documents       Document[]
+  codeSubmissions CodeSubmission[]
+  interviews      InterviewSession[]
+  subscriptions   Subscription[]
+  analyticsEvents AnalyticsEvent[]
+  voiceSessions   VoiceSession[]
+
+  @@map("users")
+}
+
+enum Role {
+  ADMIN
+  STUDENT
+}
+
+enum Plan {
+  FREE
+  PREMIUM
+}
+
+// ============================================
+// Task 2: Chat History Management
+// ============================================
+
+model Conversation {
+  id        String    @id @default(cuid())
+  title     String?
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  Message[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  content        String
+  role           MessageRole
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+// ============================================
+// Tasks 3 & 4: Documents & Embeddings (RAG)
+// ============================================
+
+model Document {
+  id        String          @id @default(cuid())
+  filename  String
+  filepath  String
+  fileSize  Int?
+  mimeType  String?         @default("application/pdf")
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks    DocumentChunk[]
+  createdAt DateTime        @default(now())
+
+  @@index([userId])
+  @@map("documents")
+}
+
+model DocumentChunk {
+  id         String                      @id @default(cuid())
+  content    String
+  embedding  Unsupported("vector(768)")?
+  documentId String
+  document   Document                    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex Int
+
+  @@index([documentId])
+  @@map("document_chunks")
+}
+
+// ============================================
+// Task 5: AI Coding Playground
+// ============================================
+
+model CodeSubmission {
+  id           String   @id @default(cuid())
+  code         String
+  language     String
+  output       String?
+  error        String?
+  explanation  String?
+  executionMs  Int?
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@map("code_submissions")
+}
+
+// ============================================
+// Task 6: AI Interview Preparation
+// ============================================
+
+model InterviewSession {
+  id         String              @id @default(cuid())
+  topic      String
+  difficulty String
+  type       String              @default("technical")
+  userId     String
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questions  InterviewQuestion[]
+  reportPath String?
+  score      Float?
+  createdAt  DateTime            @default(now())
+
+  @@index([userId])
+  @@map("interview_sessions")
+}
+
+model InterviewQuestion {
+  id         String           @id @default(cuid())
+  question   String
+  userAnswer String?
+  aiFeedback String?
+  score      Float?
+  sessionId  String
+  session    InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("interview_questions")
+}
+
+// ============================================
+// Task 7: AI Voice Coding Mentor
+// ============================================
+
+model VoiceSession {
+  id        String             @id @default(cuid())
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  VoiceInteraction[]
+  createdAt DateTime           @default(now())
+
+  @@index([userId])
+  @@map("voice_sessions")
+}
+
+model VoiceInteraction {
+  id            String       @id @default(cuid())
+  transcript    String?
+  aiResponse    String?
+  audioPath     String?
+  responseAudio String?
+  sessionId     String
+  session       VoiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime     @default(now())
+
+  @@index([sessionId])
+  @@map("voice_interactions")
+}
+
+// ============================================
+// Task 8: AI Analytics Dashboard
+// ============================================
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  event     String
+  metadata  Json?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([event])
+  @@index([createdAt])
+  @@map("analytics_events")
+}
+
+// ============================================
+// Task 9: Subscription-Based AI Platform
+// ============================================
+
+model Subscription {
+  id               String    @id @default(cuid())
+  stripeSubId      String?   @unique
+  plan             Plan
+  status           SubStatus
+  currentPeriodEnd DateTime?
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoices         Invoice[]
+  createdAt        DateTime  @default(now())
+
+  @@index([userId])
+  @@map("subscriptions")
+}
+
+enum SubStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  TRIALING
+}
+
+model Invoice {
+  id              String       @id @default(cuid())
+  amount          Int
+  currency        String       @default("usd")
+  status          String
+  stripeInvoiceId String?      @unique
+  subscriptionId  String
+  subscription    Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  paidAt          DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@index([subscriptionId])
+  @@map("invoices")
+}

@@ -1,0 +1,42 @@
+{
+  "name": "ai-learning-assistant",
+  "version": "1.0.0",
+  "description": "AI Learning Assistant Platform",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "prisma:generate": "prisma generate",
+    "prisma:push": "prisma db push",
+    "prisma:studio": "prisma studio"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akashgardas/project.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+
+  "bugs": {
+    "url": "https://github.com/akashgardas/project/issues"
+  },
+  "homepage": "https://github.com/akashgardas/project#readme",
+  "dependencies": {
+    "@prisma/client": "^7.8.0",
+    "bcryptjs": "^3.0.3",
+    "bootstrap": "^5.3.8",
+    "jsonwebtoken": "^9.0.3",
+    "next": "^16.2.9",
+    "next-auth": "^4.24.14",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "uuid": "^14.0.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.4",
+    "eslint-config-next": "^16.2.9",
+    "prisma": "^7.8.0"
+  }
+}
