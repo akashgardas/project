@@ -2,6 +2,7 @@
 
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import ModelSelector from '@/components/ModelSelector';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
@@ -23,6 +24,7 @@ export default function PlaygroundPage() {
   const [running, setRunning] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [activeTab, setActiveTab] = useState('output');
+  const [selectedModel, setSelectedModel] = useState('llama3');
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
@@ -36,7 +38,7 @@ export default function PlaygroundPage() {
     setActiveTab('output');
 
     setTimeout(() => {
-      // Mock execution
+      // Mock execution (code execution requires Docker — not an LLM concern)
       if (code.includes('error') || code.includes('throw')) {
         setError(`Traceback (most recent call last):\n  File "main.py", line 3, in <module>\n    raise ValueError("Example error")\nValueError: Example error`);
       } else {
@@ -46,15 +48,37 @@ export default function PlaygroundPage() {
     }, 1500);
   };
 
-  const handleExplain = () => {
+  const handleExplain = async () => {
     if (!error) return;
     setExplaining(true);
     setActiveTab('explain');
+    setExplanation('');
 
-    setTimeout(() => {
-      setExplanation(`## 🔍 Error Analysis\n\n**Error Type:** ValueError\n\n**What happened:**\nThe code raised a ValueError on line 3. This error occurs when a function receives an argument of the right type but inappropriate value.\n\n**How to fix:**\n1. Check the input values before processing\n2. Add try/except blocks for error handling\n3. Validate data types and ranges\n\n**Suggested fix:**\n\`\`\`python\ntry:\n    # your code here\nexcept ValueError as e:\n    print(f"Caught error: {e}")\n\`\`\``);
+    try {
+      const res = await fetch('/api/llm/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: `Analyze this ${language.name} code error and explain how to fix it.\n\nCode:\n\`\`\`${language.id}\n${code}\n\`\`\`\n\nError:\n${error}`,
+          systemPrompt: 'You are an expert programming tutor. Analyze the code error, explain what went wrong clearly, and provide a corrected version of the code. Use markdown formatting with headings, bullet points, and code blocks.',
+          model: selectedModel,
+          temperature: 0.3,
+          maxTokens: 1024,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to explain error');
+      }
+
+      setExplanation(data.response);
+    } catch (err) {
+      setExplanation(`⚠️ Error: ${err.message}`);
+    } finally {
       setExplaining(false);
-    }, 2000);
+    }
   };
 
   const changeLanguage = (lang) => {
@@ -89,6 +113,7 @@ export default function PlaygroundPage() {
                 ))}
               </div>
               <div className="d-flex align-items-center gap-2">
+                <ModelSelector compact onModelChange={setSelectedModel} />
                 <button
                   className="btn btn-sm"
                   style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: 'none' }}

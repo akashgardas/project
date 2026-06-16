@@ -2,6 +2,7 @@
 
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import ModelSelector from '@/components/ModelSelector';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
@@ -14,10 +15,12 @@ export default function VoicePage() {
   const [aiResponse, setAiResponse] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [history, setHistory] = useState([]);
   const [waveformBars] = useState(Array.from({ length: 30 }, () => Math.random()));
   const recordingTimer = useRef(null);
   const [recordingTime, setRecordingTime] = useState(0);
+  const [selectedModel, setSelectedModel] = useState('llama3');
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
@@ -38,29 +41,56 @@ export default function VoicePage() {
     clearInterval(recordingTimer.current);
     setIsProcessing(true);
 
-    // Simulate speech-to-text
+    // Simulate speech-to-text (browser API concern — not LLM)
     setTimeout(() => {
       const mockTranscript = 'Can you explain how binary search works and when should I use it instead of linear search?';
       setTranscript(mockTranscript);
       setIsProcessing(false);
 
-      // Generate AI response
-      setTimeout(() => {
-        const response = `Great question! Binary search is a divide-and-conquer algorithm that works on sorted arrays.\n\n**How it works:**\n1. Compare the target with the middle element\n2. If they match, return the index\n3. If target is smaller, search the left half\n4. If target is larger, search the right half\n5. Repeat until found or subarray is empty\n\n**Time Complexity:** O(log n) vs O(n) for linear search\n\n**When to use binary search:**\n- When data is sorted\n- When you need fast lookups\n- When the dataset is large\n\n**When to use linear search:**\n- When data is unsorted\n- When the dataset is small\n- When you're searching only once`;
-
-        setAiResponse(response);
-        setHistory((prev) => [{
-          id: Date.now(),
-          transcript: mockTranscript,
-          response,
-          timestamp: new Date().toISOString(),
-        }, ...prev]);
-
-        // Simulate text-to-speech
-        setIsSpeaking(true);
-        setTimeout(() => setIsSpeaking(false), 5000);
-      }, 1500);
+      // Generate real AI response via Ollama
+      generateAiResponse(mockTranscript);
     }, 2000);
+  };
+
+  const generateAiResponse = async (userQuestion) => {
+    setIsGenerating(true);
+
+    try {
+      const res = await fetch('/api/llm/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: userQuestion,
+          systemPrompt: 'You are a voice-based AI coding mentor. Provide clear, spoken-style explanations that are educational and easy to follow. Use bullet points and bold text for key concepts. Keep the response concise but thorough.',
+          model: selectedModel,
+          temperature: 0.7,
+          maxTokens: 1024,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to get response');
+      }
+
+      const response = data.response;
+      setAiResponse(response);
+      setHistory((prev) => [{
+        id: Date.now(),
+        transcript: userQuestion,
+        response,
+        timestamp: new Date().toISOString(),
+      }, ...prev]);
+
+      // Simulate text-to-speech playback indicator
+      setIsSpeaking(true);
+      setTimeout(() => setIsSpeaking(false), 5000);
+    } catch (error) {
+      setAiResponse(`⚠️ Error: ${error.message}`);
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const formatTime = (seconds) => {
@@ -81,12 +111,17 @@ export default function VoicePage() {
             {/* Voice Interface */}
             <div className="col-lg-7">
               <div className="glass-card text-center mb-4">
+                {/* Model Selector */}
+                <div className="d-flex justify-content-end mb-3">
+                  <ModelSelector compact onModelChange={setSelectedModel} />
+                </div>
+
                 {/* Recording Button */}
                 <div className="voice-recorder">
                   <button
                     className={`voice-btn ${isRecording ? 'recording' : ''}`}
                     onClick={isRecording ? stopRecording : startRecording}
-                    disabled={isProcessing}
+                    disabled={isProcessing || isGenerating}
                     id="voice-record-btn"
                   >
                     <i className={`bi ${isRecording ? 'bi-stop-fill' : 'bi-mic-fill'}`}></i>
@@ -111,7 +146,7 @@ export default function VoicePage() {
                     </>
                   )}
 
-                  {!isRecording && !isProcessing && !transcript && (
+                  {!isRecording && !isProcessing && !isGenerating && !transcript && (
                     <p className="text-muted mt-3" style={{ fontSize: '0.9rem' }}>
                       Click the microphone to start speaking
                     </p>
@@ -121,6 +156,13 @@ export default function VoicePage() {
                     <div className="mt-3">
                       <div className="spinner mx-auto mb-2"></div>
                       <p className="text-muted" style={{ fontSize: '0.85rem' }}>Processing speech...</p>
+                    </div>
+                  )}
+
+                  {isGenerating && (
+                    <div className="mt-3">
+                      <div className="spinner mx-auto mb-2"></div>
+                      <p className="text-muted" style={{ fontSize: '0.85rem' }}>🤖 Generating AI response...</p>
                     </div>
                   )}
                 </div>

@@ -2,35 +2,78 @@
 
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import ModelSelector from '@/components/ModelSelector';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
-import { getAvailableModels } from '@/lib/llm/gateway';
+import { getAvailableModels, getSavedModel } from '@/lib/llm/gateway';
 
 export default function ModelsPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [selectedModel, setSelectedModel] = useState('gemini');
+  const [selectedModel, setSelectedModel] = useState('llama3');
   const [temperature, setTemperature] = useState(0.7);
   const [maxTokens, setMaxTokens] = useState(2048);
   const [testPrompt, setTestPrompt] = useState('');
   const [testResult, setTestResult] = useState('');
   const [testing, setTesting] = useState(false);
-  const models = getAvailableModels();
+  const [models, setModels] = useState(getAvailableModels());
+  const [ollamaConnected, setOllamaConnected] = useState(null);
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
   }, [user, loading, router]);
 
-  const handleTest = () => {
+  // Fetch live model status from Ollama
+  useEffect(() => {
+    async function fetchModels() {
+      try {
+        const res = await fetch('/api/models');
+        const data = await res.json();
+        if (data.models) setModels(data.models);
+        setOllamaConnected(data.ollamaConnected ?? false);
+      } catch {
+        setOllamaConnected(false);
+      }
+    }
+    fetchModels();
+  }, []);
+
+  // Load saved model
+  useEffect(() => {
+    const saved = getSavedModel();
+    if (saved) setSelectedModel(saved);
+  }, []);
+
+  const handleTest = async () => {
     if (!testPrompt.trim()) return;
     setTesting(true);
     setTestResult('');
 
-    setTimeout(() => {
-      setTestResult(`**Model:** ${models.find((m) => m.key === selectedModel)?.name}\n**Temperature:** ${temperature}\n**Max Tokens:** ${maxTokens}\n\n---\n\nThis is a simulated response from the ${models.find((m) => m.key === selectedModel)?.name} model.\n\nIn production, this would connect to the actual API and return a real response. The response quality and style would vary based on the temperature and token settings you've configured.\n\n**Response generated in:** 0.8s\n**Tokens used:** ${Math.floor(Math.random() * 500) + 100}`);
+    try {
+      const res = await fetch('/api/llm/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: testPrompt,
+          model: selectedModel,
+          temperature,
+          maxTokens,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setTestResult(`❌ Error: ${data.error}`);
+      } else {
+        setTestResult(`**Model:** ${data.model}\n**Tokens:** ${data.tokens}\n\n---\n\n${data.response}`);
+      }
+    } catch (error) {
+      setTestResult(`❌ Error: ${error.message}`);
+    } finally {
       setTesting(false);
-    }, 2000);
+    }
   };
 
   if (loading || !user) return null;
@@ -41,6 +84,26 @@ export default function ModelsPage() {
       <main className="app-main">
         <Header title="AI Models" subtitle="Configure and test AI models" />
         <div className="app-content fade-in">
+          {/* Ollama Status Banner */}
+          {ollamaConnected !== null && (
+            <div
+              className="d-flex align-items-center gap-2 mb-4 p-3 rounded"
+              style={{
+                background: ollamaConnected ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+                border: `1px solid ${ollamaConnected ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`,
+                fontSize: '0.85rem',
+              }}
+            >
+              <span style={{ color: ollamaConnected ? 'var(--brand-success)' : 'var(--brand-danger)' }}>
+                <i className={`bi ${ollamaConnected ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill'} me-1`}></i>
+                {ollamaConnected ? 'Ollama is running' : 'Ollama is not connected'}
+              </span>
+              {!ollamaConnected && (
+                <span className="text-muted">— Run <code>ollama serve</code> to start</span>
+              )}
+            </div>
+          )}
+
           <div className="row g-4">
             {/* Model Selection */}
             <div className="col-lg-5">
@@ -73,17 +136,25 @@ export default function ModelsPage() {
                       <div className="fw-semibold" style={{ fontSize: '0.95rem' }}>{model.name}</div>
                       <div className="text-muted" style={{ fontSize: '0.8rem' }}>{model.description}</div>
                     </div>
-                    {selectedModel === model.key && (
-                      <i className="bi bi-check-circle-fill" style={{ color: 'var(--brand-primary-light)' }}></i>
-                    )}
+                    <div className="d-flex align-items-center gap-2">
+                      {model.status && (
+                        <span
+                          className="badge"
+                          style={{
+                            background: model.status === 'available' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                            color: model.status === 'available' ? 'var(--brand-success)' : 'var(--brand-danger)',
+                            fontSize: '0.7rem',
+                          }}
+                        >
+                          {model.status}
+                        </span>
+                      )}
+                      {selectedModel === model.key && (
+                        <i className="bi bi-check-circle-fill" style={{ color: 'var(--brand-primary-light)' }}></i>
+                      )}
+                    </div>
                   </div>
                 ))}
-                <div className="mt-3 p-3 rounded" style={{ background: 'var(--bg-glass)', border: '1px dashed var(--border-color)' }}>
-                  <div className="d-flex align-items-center gap-2 text-muted" style={{ fontSize: '0.85rem' }}>
-                    <i className="bi bi-plus-circle"></i>
-                    <span>Add Custom Model (Coming Soon)</span>
-                  </div>
-                </div>
               </div>
 
               {/* Model Settings */}
