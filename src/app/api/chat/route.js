@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 
 // Chat API — manages conversations and messages
-// In production, connects to Prisma for persistence
+// Uses Ollama for AI responses
+
+const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
 
 const conversations = new Map();
 const messages = new Map();
@@ -35,7 +37,7 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { action, conversationId, userId, content, title } = body;
+    const { action, conversationId, userId, content, title, model } = body;
 
     // Create new conversation
     if (action === 'create') {
@@ -70,12 +72,42 @@ export async function POST(request) {
       };
       convoMsgs.push(userMsg);
 
-      // Generate AI response (use LLM API in production)
+      // Generate AI response via Ollama
+      let aiContent = 'Sorry, I was unable to generate a response. Please try again.';
+      const ollamaModel = model || process.env.OLLAMA_DEFAULT_MODEL || 'llama3';
+
+      try {
+        const systemPrompt = 'You are a helpful AI Learning Assistant. Provide clear, educational, and well-structured responses. Use markdown formatting where appropriate.';
+
+        const res = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: ollamaModel,
+            prompt: `${systemPrompt}\n\nUser: ${content}\nAssistant:`,
+            stream: false,
+            options: {
+              temperature: 0.7,
+              num_predict: 2048,
+            },
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          aiContent = data.response || aiContent;
+        }
+      } catch (llmError) {
+        console.error('Ollama call failed in chat:', llmError);
+        aiContent = 'Ollama is not available right now. Please make sure Ollama is running (`ollama serve`) and try again.';
+      }
+
       const aiMsg = {
         id: `msg-${Date.now() + 1}`,
         role: 'ASSISTANT',
-        content: `I understand you're asking about: "${content.substring(0, 100)}"\n\nThis is a great question! Let me provide a comprehensive answer...`,
+        content: aiContent,
         conversationId,
+        model: ollamaModel,
         createdAt: new Date().toISOString(),
       };
       convoMsgs.push(aiMsg);

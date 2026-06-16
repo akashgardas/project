@@ -2,9 +2,11 @@
 
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import ModelSelector from '@/components/ModelSelector';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
+import { getSavedModel } from '@/lib/llm/gateway';
 
 const TOPICS = ['Data Structures', 'Algorithms', 'System Design', 'OOP', 'Databases', 'Networking', 'OS Concepts'];
 const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
@@ -20,12 +22,13 @@ export default function InterviewPage() {
   const [generating, setGenerating] = useState(false);
   const [evaluating, setEvaluating] = useState(null);
   const [overallScore, setOverallScore] = useState(null);
+  const [selectedModel, setSelectedModel] = useState('llama3');
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
   }, [user, loading, router]);
 
-  const generateQuestions = () => {
+  const generateQuestions = async () => {
     if (!topic) return;
     setGenerating(true);
     setQuestions([]);
@@ -33,37 +36,80 @@ export default function InterviewPage() {
     setScores({});
     setOverallScore(null);
 
-    setTimeout(() => {
-      setQuestions([
-        { id: '1', question: `Explain the time complexity of common operations in a ${topic === 'Data Structures' ? 'hash table' : 'binary search tree'} and when you would choose one over the other.`, type: 'Technical' },
-        { id: '2', question: `Describe a real-world scenario where ${topic.toLowerCase()} principles directly impacted system performance. How did you approach the problem?`, type: 'Behavioral' },
-        { id: '3', question: `Write pseudocode for an efficient solution to the ${topic === 'Algorithms' ? 'traveling salesman' : 'cache eviction'} problem. Explain your approach.`, type: 'Coding' },
-        { id: '4', question: `What are the trade-offs between different ${topic.toLowerCase()} approaches in a distributed system? Give specific examples.`, type: 'System Design' },
-        { id: '5', question: `How would you optimize a slow ${topic === 'Databases' ? 'database query' : 'algorithm'} that is affecting user experience? Walk through your debugging process.`, type: 'Problem Solving' },
-      ]);
+    try {
+      const res = await fetch('/api/interview/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic,
+          difficulty,
+          count: 5,
+          model: selectedModel,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to generate questions');
+      }
+
+      setQuestions(data.questions || []);
+    } catch (error) {
+      console.error('Question generation error:', error);
+      // Show error as a single question card
+      setQuestions([{
+        id: 'error',
+        question: `⚠️ Failed to generate questions: ${error.message}. Please make sure Ollama is running.`,
+        type: 'Error',
+      }]);
+    } finally {
       setGenerating(false);
-    }, 2000);
+    }
   };
 
-  const evaluateAnswer = (qId) => {
+  const evaluateAnswer = async (qId) => {
     if (!answers[qId]?.trim()) return;
     setEvaluating(qId);
 
-    setTimeout(() => {
-      const score = Math.floor(Math.random() * 30) + 70;
+    const question = questions.find((q) => q.id === qId);
+
+    try {
+      const res = await fetch('/api/interview/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionId: qId,
+          question: question?.question || '',
+          answer: answers[qId],
+          model: selectedModel,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Evaluation failed');
+      }
+
       setScores((prev) => ({
         ...prev,
         [qId]: {
-          score,
-          feedback: score >= 85
-            ? 'Excellent answer! You demonstrated strong understanding of the concept with relevant examples.'
-            : score >= 70
-            ? 'Good answer with room for improvement. Consider adding more specific examples and discussing edge cases.'
-            : 'Needs improvement. Focus on the core concepts and provide concrete examples from your experience.',
+          score: data.score,
+          feedback: data.feedback,
         },
       }));
+    } catch (error) {
+      setScores((prev) => ({
+        ...prev,
+        [qId]: {
+          score: 0,
+          feedback: `⚠️ Evaluation failed: ${error.message}`,
+        },
+      }));
+    } finally {
       setEvaluating(null);
-    }, 2000);
+    }
   };
 
   const calculateOverall = () => {
@@ -90,7 +136,7 @@ export default function InterviewPage() {
           {/* Setup */}
           <div className="glass-card mb-4">
             <div className="row align-items-end g-3">
-              <div className="col-md-5">
+              <div className="col-md-4">
                 <label className="form-label">Topic</label>
                 <select className="form-select" value={topic} onChange={(e) => setTopic(e.target.value)} id="interview-topic">
                   <option value="">Select a topic...</option>
@@ -111,7 +157,11 @@ export default function InterviewPage() {
                   ))}
                 </div>
               </div>
-              <div className="col-md-4">
+              <div className="col-md-2">
+                <label className="form-label">Model</label>
+                <ModelSelector compact onModelChange={setSelectedModel} />
+              </div>
+              <div className="col-md-3">
                 <button
                   className="btn btn-primary w-100"
                   onClick={generateQuestions}
@@ -178,7 +228,7 @@ export default function InterviewPage() {
                   <div className="fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>
                     <i className="bi bi-chat-left-text me-2"></i>AI Feedback
                   </div>
-                  <p className="text-muted mb-0" style={{ fontSize: '0.9rem' }}>{scores[q.id].feedback}</p>
+                  <p className="text-muted mb-0" style={{ fontSize: '0.9rem', whiteSpace: 'pre-wrap' }}>{scores[q.id].feedback}</p>
                 </div>
               ) : (
                 <button

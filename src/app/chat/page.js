@@ -2,9 +2,11 @@
 
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import ModelSelector from '@/components/ModelSelector';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
+import { getSavedModel } from '@/lib/llm/gateway';
 
 export default function ChatPage() {
   const { user, loading } = useAuth();
@@ -20,6 +22,7 @@ export default function ChatPage() {
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedModel, setSelectedModel] = useState('llama3');
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -36,19 +39,45 @@ export default function ChatPage() {
 
     const userMsg = { id: Date.now().toString(), role: 'user', content: input.trim() };
     setMessages((prev) => [...prev, userMsg]);
+    const userInput = input.trim();
     setInput('');
     setIsTyping(true);
 
-    // Simulate AI response (replace with actual LLM call)
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/llm/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: userInput,
+          systemPrompt: 'You are a helpful AI Learning Assistant. Provide clear, educational, and well-structured responses. Use markdown formatting where appropriate.',
+          model: selectedModel,
+          temperature: 0.7,
+          maxTokens: 2048,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to get response');
+      }
+
       const aiMsg = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: generateMockResponse(userMsg.content),
+        content: data.response,
       };
       setMessages((prev) => [...prev, aiMsg]);
+    } catch (error) {
+      const errMsg = {
+        id: (Date.now() + 1).toString(),
+        role: 'assistant',
+        content: `⚠️ Error: ${error.message}`,
+      };
+      setMessages((prev) => [...prev, errMsg]);
+    } finally {
       setIsTyping(false);
-    }, 1500);
+    }
   };
 
   const handleKeyDown = (e) => {
@@ -125,6 +154,7 @@ export default function ChatPage() {
                 <div
                   key={msg.id}
                   className={`chat-bubble ${msg.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'}`}
+                  style={{ whiteSpace: 'pre-wrap' }}
                 >
                   {msg.content}
                 </div>
@@ -163,8 +193,9 @@ export default function ChatPage() {
                   <i className="bi bi-send-fill"></i>
                 </button>
               </div>
-              <div className="text-center mt-2" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Powered by Gemini 2.0 Flash · Press Enter to send, Shift+Enter for new line
+              <div className="d-flex align-items-center justify-content-between mt-2" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                <ModelSelector compact onModelChange={setSelectedModel} />
+                <span>Press Enter to send, Shift+Enter for new line</span>
               </div>
             </div>
           </div>
@@ -172,13 +203,4 @@ export default function ChatPage() {
       </main>
     </div>
   );
-}
-
-function generateMockResponse(question) {
-  const responses = [
-    `Great question! Let me break this down for you.\n\n**Key Points:**\n1. This is an important concept in computer science\n2. Understanding the fundamentals helps build stronger applications\n3. Practice is essential for mastery\n\nWould you like me to go deeper into any of these areas?`,
-    `That's an excellent topic to explore! Here's what I can tell you:\n\n🔹 The core concept revolves around efficient problem-solving\n🔹 There are multiple approaches, each with trade-offs\n🔹 Real-world applications are everywhere\n\nShall I provide code examples or further explanations?`,
-    `I'd be happy to help with that! Here's a comprehensive overview:\n\n**Theory:** The underlying principles are well-established and widely used.\n\n**Practice:** Implementing this requires understanding of data structures and algorithms.\n\n**Resources:** I recommend starting with the fundamentals and building up.\n\nWhat specific aspect would you like to dive into?`,
-  ];
-  return responses[Math.floor(Math.random() * responses.length)];
 }

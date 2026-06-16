@@ -1,36 +1,30 @@
 // LLM Gateway — pluggable multi-model interface
-// Primary: Google Gemini 2.0 Flash
+// Provider: Ollama (local) with llama3 and mistral
 // Designed for easy addition of custom models
 
 const PROVIDERS = {
-  gemini: {
-    name: 'Gemini 2.0 Flash',
-    id: 'gemini-2.0-flash',
-    provider: 'google',
-    description: 'Fast and efficient model by Google',
-    icon: '✦',
-    color: '#4285f4',
+  llama3: {
+    name: 'Llama 3',
+    id: 'llama3',
+    provider: 'ollama',
+    description: 'Meta\'s powerful open-source LLM',
+    icon: '🦙',
+    color: '#6366f1',
     maxTokens: 8192,
   },
-  'gemini-pro': {
-    name: 'Gemini 2.0 Flash (Thinking)',
-    id: 'gemini-2.0-flash-thinking',
-    provider: 'google',
-    description: 'Enhanced reasoning capabilities',
-    icon: '✦',
-    color: '#34a853',
+  mistral: {
+    name: 'Mistral',
+    id: 'mistral',
+    provider: 'ollama',
+    description: 'Fast and efficient by Mistral AI',
+    icon: '🌬️',
+    color: '#f97316',
     maxTokens: 8192,
-  },
-  custom: {
-    name: 'Custom Model',
-    id: 'custom',
-    provider: 'custom',
-    description: 'Your custom fine-tuned model',
-    icon: '⚡',
-    color: '#f59e0b',
-    maxTokens: 4096,
   },
 };
+
+const DEFAULT_MODEL = 'llama3';
+const STORAGE_KEY = 'ai-learning-selected-model';
 
 export function getAvailableModels() {
   return Object.entries(PROVIDERS).map(([key, model]) => ({
@@ -40,12 +34,41 @@ export function getAvailableModels() {
 }
 
 export function getModelConfig(modelKey) {
-  return PROVIDERS[modelKey] || PROVIDERS.gemini;
+  return PROVIDERS[modelKey] || PROVIDERS[DEFAULT_MODEL];
+}
+
+export function getDefaultModel() {
+  return DEFAULT_MODEL;
+}
+
+/**
+ * Get the saved model selection from localStorage (client-side only).
+ * Falls back to the default model if nothing is saved.
+ */
+export function getSavedModel() {
+  if (typeof window === 'undefined') return DEFAULT_MODEL;
+  try {
+    return localStorage.getItem(STORAGE_KEY) || DEFAULT_MODEL;
+  } catch {
+    return DEFAULT_MODEL;
+  }
+}
+
+/**
+ * Save the selected model to localStorage for persistence across pages.
+ */
+export function saveModelSelection(modelKey) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, modelKey);
+  } catch {
+    // Silently fail if localStorage is unavailable
+  }
 }
 
 export async function generateResponse(prompt, options = {}) {
   const {
-    model = 'gemini',
+    model = getSavedModel(),
     systemPrompt = '',
     temperature = 0.7,
     maxTokens = 2048,

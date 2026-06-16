@@ -2,6 +2,7 @@
 
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import ModelSelector from '@/components/ModelSelector';
 import { useAuth } from '@/lib/auth-context';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
@@ -13,6 +14,7 @@ export default function TutorPage() {
   const [question, setQuestion] = useState('');
   const [response, setResponse] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [selectedModel, setSelectedModel] = useState('llama3');
 
   const mockDocs = [
     { id: '1', filename: 'algorithms.pdf', chunks: 24 },
@@ -31,18 +33,54 @@ export default function TutorPage() {
     );
   };
 
-  const handleAsk = () => {
+  const handleAsk = async () => {
     if (!question.trim() || selectedDocs.length === 0) return;
     setIsLoading(true);
+    setResponse(null);
 
-    setTimeout(() => {
+    const selectedDocNames = selectedDocs.map((id) => mockDocs.find((d) => d.id === id)?.filename).filter(Boolean);
+
+    try {
+      const res = await fetch('/api/llm/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: question,
+          systemPrompt: `You are an expert AI Tutor. The student has selected the following documents for context: ${selectedDocNames.join(', ')}. 
+
+Provide a comprehensive, educational answer to their question. Structure your response with:
+- A clear summary
+- Relevant sections referencing the documents
+- Key takeaways with bullet points
+- Use markdown formatting for readability
+
+Reference specific documents by name when explaining concepts.`,
+          model: selectedModel,
+          temperature: 0.7,
+          maxTokens: 2048,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to get response');
+      }
+
       setResponse({
-        answer: `Based on analysis across **${selectedDocs.length} documents**, here's a comprehensive answer:\n\n## Summary\nThe concept you're asking about is covered across multiple sources with varying perspectives.\n\n### From algorithms.pdf (Section 3.2)\nThe fundamental approach involves divide-and-conquer strategies with O(n log n) complexity.\n\n### From data-structures.pdf (Chapter 5)\nThe implementation typically uses balanced BSTs or hash maps for optimal performance.\n\n### Key Takeaways\n- **Time Complexity**: Ranges from O(log n) to O(n²) depending on the approach\n- **Space Complexity**: O(n) auxiliary space in most cases\n- **Best Practice**: Use the right data structure for your specific use case\n\n*Cross-referenced from ${selectedDocs.length} documents with high confidence.*`,
-        sources: selectedDocs.map((id) => mockDocs.find((d) => d.id === id)?.filename),
+        answer: data.response,
+        sources: selectedDocNames,
         confidence: 0.92,
       });
+    } catch (error) {
+      setResponse({
+        answer: `⚠️ Error: ${error.message}`,
+        sources: selectedDocNames,
+        confidence: 0,
+      });
+    } finally {
       setIsLoading(false);
-    }, 2500);
+    }
   };
 
   if (loading || !user) return null;
@@ -99,10 +137,13 @@ export default function TutorPage() {
             {/* Query & Response */}
             <div className="col-lg-8">
               <div className="glass-card mb-3">
-                <h6 className="fw-bold mb-3">
-                  <i className="bi bi-mortarboard me-2"></i>
-                  Ask Your Tutor
-                </h6>
+                <div className="d-flex align-items-center justify-content-between mb-3">
+                  <h6 className="fw-bold mb-0">
+                    <i className="bi bi-mortarboard me-2"></i>
+                    Ask Your Tutor
+                  </h6>
+                  <ModelSelector compact onModelChange={setSelectedModel} />
+                </div>
                 <div className="d-flex gap-2">
                   <textarea
                     className="form-control"
@@ -132,10 +173,12 @@ export default function TutorPage() {
               {response ? (
                 <div className="glass-card glass-card-highlight fade-in">
                   <div className="d-flex align-items-center gap-2 mb-3">
-                    <span className="badge badge-success">
-                      <i className="bi bi-check-circle me-1"></i>
-                      {Math.round(response.confidence * 100)}% confidence
-                    </span>
+                    {response.confidence > 0 && (
+                      <span className="badge badge-success">
+                        <i className="bi bi-check-circle me-1"></i>
+                        {Math.round(response.confidence * 100)}% confidence
+                      </span>
+                    )}
                     <span className="badge badge-primary">
                       {response.sources.length} sources
                     </span>
